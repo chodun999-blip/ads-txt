@@ -1031,7 +1031,8 @@ function parseStrikes(log){
   if(!log) return [];
   return String(log).split(";").map(x=>x.trim()).filter(Boolean).map(x=>{
     const p = x.split("|");
-    const ah = p[2] ? parseFloat(String(p[2]).replace(/[^\d.\-]/g,"")) : NaN;
+    // 1.1.70 이하는 기기 로케일 소수점으로 저장됨 ("+0,5h" = 0.5h). 쉼표를 소수점으로 읽는다
+    const ah = p[2] ? parseFloat(String(p[2]).replace(",", ".").replace(/[^\d.\-]/g,"")) : NaN;
     const n  = p[3] ? parseInt(String(p[3]).replace(/[^\d]/g,""),10) : NaN;
     return { server: absDate(p[0],'TimeStrike_LastServer'), serverRaw:p[0]||"",
              kind:p[1]||"", aheadH: isNaN(ah)?null:ah, count: isNaN(n)?null:n };
