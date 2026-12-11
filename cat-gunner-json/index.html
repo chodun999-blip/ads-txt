@@ -420,7 +420,8 @@ const FIELD_TZ = {
   StarGemPack_Sale_End:'local',
   InstallDate:'utc', SegmentPost_LastDate:'utc',
   CloudSaveTime:'utc', CloudLoad_Time:'utc',
-  StartRank_Start_Date:'utc'
+  StartRank_Start_Date:'utc',
+  Christmas_User_Start:'utc'
 };
 
 /* 구매 상품 이력 매핑 — Shop_manager.ItemIdxFromProductId 와 동일하게 유지할 것 */
@@ -448,7 +449,12 @@ const ITEM_NAMES = {
   60:"레이드 주간 미션 럭셔리 티켓", 61:"레이드 주간 미션 럭셔리 업그레이드",
   62:"강화석 폭탄", 63:"특급 강화석 폭탄",
   64:"슬롯 확정강화권 ★14", 65:"슬롯 확정강화권 ★17", 66:"슬롯 확정강화권 ★20",
-  67:"낚시왕 3단계", 68:"낚시왕 6단계", 69:"낚시왕 9단계", 70:"낚시왕 12단계", 71:"낚시왕 15단계"
+  67:"낚시왕 3단계", 68:"낚시왕 6단계", 69:"낚시왕 9단계", 70:"낚시왕 12단계", 71:"낚시왕 15단계",
+  72:"[크리스마스] 썰매 패스 VIP", 73:"[크리스마스] 썰매 패스 럭셔리", 74:"[크리스마스] 썰매 패스 럭셔리 업그레이드",
+  75:"[크리스마스] 작은 꾸러미", 76:"[크리스마스] 선물 꾸러미", 77:"[크리스마스] 산타의 보따리", 78:"[크리스마스] 한줌 꾸러미",
+  79:"주간 총 상점 4 (XXX)",
+  80:"[크리스마스] 오너먼트 찬스 (황금별)", 81:"[크리스마스] 오너먼트 찬스 (종)",
+  82:"[크리스마스] 오너먼트 찬스 (양말)", 83:"[크리스마스] 오너먼트 찬스 (지팡이)", 84:"[크리스마스] 오너먼트 찬스 (방울)"
 };
 function itemName(idx){ return ITEM_NAMES[idx] || ("알 수 없는 상품 #"+idx); }
 
@@ -479,7 +485,12 @@ const ITEM_PRICES = {
   60:7.99, 61:3.99,
   62:7.99, 63:15.99,
   64:3.99, 65:14.99, 66:19.99,
-  67:3.99, 68:6.99, 69:12.99, 70:18.99, 71:22.99
+  67:3.99, 68:6.99, 69:12.99, 70:18.99, 71:22.99,
+  72:11.99, 73:23.99, 74:12.99,
+  75:4.99, 76:19.99, 77:34.99, 78:1.99,
+  79:64.99,
+  80:12.99, 81:12.99,
+  82:1.99, 83:1.99, 84:1.99
 };
 /* 상품 번호 목록의 정가 합계 (센트). 소수 오차를 피하려고 센트 단위로 더한다
    가격표에 없는 번호는 건너뛴다 */
@@ -547,6 +558,84 @@ function fishKingHtml(d){
         + " · 보상 수령 "+countTrue(claimed)+"/"+claimed.length+"단계"
         + (s<now ? " · 현재 #"+now+" (접속 시 초기화)" : s>now ? " · 현재 #"+now : ""))
     + '<br><span class="sub-note">'+esc("인앱 단계 수령: "+iap)+'</span>';
+}
+
+/* 크리스마스 이벤트 — Christmas_manager.cs 와 동일하게 유지할 것 (세이브 묶음 SaveData.Christmas)
+   회차(Event_Id)가 다르면 게임이 접속 시 전부 초기화한다 (Frame_Owned 만 유지)
+   패키지 번호 = Packs 순서 (0 광고 선물은 구매 횟수가 없다), 교환 번호 = Wishes 순서
+   오너먼트 15칸 = 종류 순서대로 별 1 / 종 2 / 양말 3 / 지팡이 4 / 방울 5 */
+const XMAS_EVENT_ID = 2026;
+const XMAS_DURATION_HOURS = 360;
+const XMAS_PASS_MAX_LV = 30;
+const XMAS_PASS_EXP_PER_LV = 100;
+const XMAS_PASS_NAMES = ["미구매","VIP","럭셔리"];
+const XMAS_PACK_NAMES = ["광고 선물","작은 꾸러미","선물 꾸러미","산타의 보따리","한줌 꾸러미"];
+const XMAS_ORNAMENTS = [["황금별",1],["종",2],["양말",3],["지팡이",4],["방울",5]];
+const XMAS_WISH_NAMES = ["양말","지팡이","크리스마스 프레임","SSS 무기 (최초)","SSS 펫 (최초)","SSS 무기","SSS 펫","X 무기","X 펫",
+  "다이아 1000 (최초)","강화석 3000 (최초)","펫 젬 1000 (최초)","다이아 10","강화석 10","펫 젬 10","다이아 1"];
+function cardChristmas(d){
+  if(!has(d,'Christmas')) return card("크리스마스 이벤트", row("이벤트 데이터", absentHtml()));
+  const c = d.Christmas;
+  if(!c) return card("크리스마스 이벤트", row("이벤트 데이터", noneHtml("없음")));
+  const num = v => (+v||0).toLocaleString("ko-KR");
+  const arr = v => Array.isArray(v) ? v : [];
+
+  let round = esc("회차 "+(c.Event_Id||0));
+  if(c.Event_Id !== XMAS_EVENT_ID) round += " "+cautHtml("현재 회차("+XMAS_EVENT_ID+")와 다름")+sub("접속 시 초기화되는 데이터");
+
+  let period;
+  if(!c.User_Start) period = noneHtml("시작 전");
+  else{
+    period = fmtStamp(c.User_Start,'Christmas_User_Start');
+    const st = naive(c.User_Start);
+    if(st){
+      const end = new Date(st.getTime()+XMAS_DURATION_HOURS*3600e3);
+      const endKst = new Date(end.getTime()+KST_MS);
+      period += '<br>'+esc("종료 "+fmtNaive(endKst)+" (KST)")+" "+(Date.now()<end.getTime() ? okHtml("진행 중") : noneHtml("종료"));
+    }
+  }
+
+  const orn = arr(c.Ornament);
+  let slot = 0;
+  const ornParts = XMAS_ORNAMENTS.map(([name,count])=>{
+    let own = 0;
+    for(let i=0;i<count;i++) if(orn[slot+i]) own++;
+    slot += count;
+    return name+" "+own+"/"+count;
+  });
+  const ornOwned = countTrue(orn.slice(0,15));
+
+  const passType = Math.max(0, Math.min(2, +c.Pass_Type||0));
+  const passExp = +c.Pass_Exp||0;
+  const passLv = Math.min(XMAS_PASS_MAX_LV, Math.floor(passExp/XMAS_PASS_EXP_PER_LV));
+
+  const packs = arr(c.Pack_Count);
+  const packParts = XMAS_PACK_NAMES.map((n,i)=> i===0 ? null : n+" "+(+packs[i]||0)+"회").filter(Boolean);
+
+  const wishes = arr(c.Wish_Count);
+  const wishParts = [];
+  wishes.forEach((v,i)=>{ if(+v>0) wishParts.push((XMAS_WISH_NAMES[i]||("품목 #"+i))+" "+num(v)+"회"); });
+
+  return card("크리스마스 이벤트",
+    row("회차", round) +
+    row("이벤트 시작", period) +
+    row("선물상자 · 소원편지", esc("상자 "+num(c.Box)+"개 · 편지 "+num(c.Letter)+"개")
+        + sub("누적 개봉 "+num(c.Box_Opened_Total)+"개")) +
+    row("오너먼트", esc(ornOwned+" / 15")+" "+(ornOwned>=15 ? okHtml("트리 완성") : "")+sub(ornParts.join(" · "))) +
+    row("썰매 패스", (passType>0 ? okHtml(XMAS_PASS_NAMES[passType]) : noneHtml(XMAS_PASS_NAMES[0]))
+        + sub("Lv "+passLv+" · Exp "+num(passExp)
+            + " · 무료 수령 "+countTrue(arr(c.Pass_Free_Claimed))+"/"+XMAS_PASS_MAX_LV
+            + " · 유료 수령 "+countTrue(arr(c.Pass_Paid_Claimed))+"/"+XMAS_PASS_MAX_LV
+            + " · 반복 보상 "+num(c.Pass_Repeat_Claimed)+"회")) +
+    row("특별 상점 구매", esc(packParts.join(" · "))+sub("누적 횟수 (회차 안에서 초기화하지 않음)")) +
+    row("오너먼트 찬스", (c.Chance_Bought ? okHtml("구매함") : noneHtml("미구매"))
+        + sub("자동 팝업 "+(c.Chance_Shown?"띄움":"아직"))) +
+    row("소원 상점 교환", wishParts.length ? esc(wishParts.join(" · ")) : noneHtml("교환 이력 없음")) +
+    row("크리스마스 프레임", fmtBool(c.Frame_Owned, "보유", "미보유")+sub("회차가 바뀌어도 유지")) +
+    row("오늘 (UTC "+(c.Day_Key||"-")+")", esc("드롭 "+num(c.Drop_Today)+"개 · 광고 선물 "+(c.Ad_Gift_Used?"받음":"안 받음")
+        + " · 미션 수령 "+countTrue(arr(c.Mission_Claimed))+"/"+arr(c.Mission_Claimed).length)) +
+    row("로그 전송", esc("시작 "+(c.Log_Start_Sent?"보냄":"안 보냄")+" · 종료 "+(c.Log_End_Sent?"보냄":"안 보냄")))
+  );
 }
 
 /* 리딤코드 해시 → 원문 — RedeemCode_manager._codes 와 동일하게 유지할 것
@@ -1966,7 +2055,8 @@ function render(d){
     safeCard(()=>cardSeason(d), "시즌패스 · 미션"),
     safeCard(()=>cardStartRank(d), "초보자 랭킹 (스타트 대시)"),
     safeCard(()=>cardRebirthFreecash(d), "환생 · 프리캐시"),
-    safeCard(()=>cardMisc(d), "기타 콘텐츠")
+    safeCard(()=>cardMisc(d), "기타 콘텐츠"),
+    safeCard(()=>cardChristmas(d), "크리스마스 이벤트")
   ];
   document.getElementById("grid").innerHTML = g.join("");
 
